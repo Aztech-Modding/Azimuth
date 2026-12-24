@@ -1,6 +1,8 @@
 package com.cake.azimuth.mixin.fix;
 
 import com.google.common.collect.Table;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.tterrag.registrate.AbstractRegistrate;
 import com.tterrag.registrate.util.OneTimeEventReceiver;
 import net.neoforged.bus.api.Event;
@@ -76,6 +78,27 @@ public class RegistrateOTERFix {
                     FMLLoadCompleteEvent.class,
                     RegistrateOTERFix::azimuth$onLoadCompleteMirrored
             );
+        }
+    }
+
+    /**
+     * Mods are constructed in parallel, so several threads can get here at once, while neither {@link #azimuth$flushedOwners}
+     * nor Registrate's own listener table is thread safe. A lost write to the set flushes an owner's listeners twice, which
+     * registers its content twice. The lock is reentrant, so the nested calls made while flushing are fine.
+     */
+    @WrapMethod(
+            method = "addModListener(Lcom/tterrag/registrate/AbstractRegistrate;Lnet/neoforged/bus/api/EventPriority;Ljava/lang/Class;Ljava/util/function/Consumer;)V",
+            remap = false
+    )
+    private static <T extends Event & IModBusEvent> void azimuth$addOneAtATime(
+            final AbstractRegistrate<?> owner,
+            final EventPriority priority,
+            final Class<? super T> evtClass,
+            final Consumer<? super T> listener,
+            final Operation<Void> original
+    ) {
+        synchronized (azimuth$flushedOwners) {
+            original.call(owner, priority, evtClass, listener);
         }
     }
 
